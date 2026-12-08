@@ -55,9 +55,11 @@ const PhoneField = ({
         toolparamdescription="Country of the phone number, as an ISO code such as UA, PL or US. Its dialling code is added to the number automatically."
       >
         <option value="">{t.pick}</option>
+        {/* Код першим: у згорнутому вигляді поле вузьке, і видно саме його.
+            Прапорці тут не ставимо — Windows показує їх двома літерами замість картинки. */}
         {COUNTRIES.map((c) => (
           <option key={c.iso} value={c.iso}>
-            {c.flag} {c.dial} {countryName(c, lang)}
+            {c.dial} {countryName(c, lang)}
           </option>
         ))}
       </select>
