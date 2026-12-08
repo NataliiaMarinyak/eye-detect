@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getQuiz, quizSteps, estimateQuiz } from "@/data/quizData";
 import { track, attributionForLead } from "@/helpers/analytics";
 import { sendToTelegram } from "@/helpers/sendToTelegram";
+import { byIso, composePhone } from "@/data/countryCodes";
+import PhoneField, { phoneTexts, needsCountry } from "@/components/PhoneField/PhoneField";
 import styles from "./PriceQuiz.module.scss";
 
 // Вікно квіза. Відкривається подією window "eye:open-quiz" (кнопки PriceQuizBtn)
@@ -20,23 +22,25 @@ const TELEGRAM = 1;
 const TOOL_DESCRIPTION =
   "Final step of the test price calculator. After the five questions in this dialog are answered, enter a name and a contact to receive the exact price of an EyeDetect or online VerifEye lie detector test and the available dates. The specialist replies 24/7, usually within 15-30 minutes.";
 
-
-
 const PriceQuiz = ({ lang = "uk" }) => {
   const t = getQuiz(lang);
+  const pt = phoneTexts(lang);
   const [open, setOpen] = useState(false);
   const [cur, setCur] = useState(0); // 0..4 питання, 5 форма, 6 подяка
   const [branch, setBranch] = useState(null);
   const [answers, setAnswers] = useState([]);
   const [idx, setIdx] = useState([]);
-  const [form, setForm] = useState({ name: "", phone: "", channel: 0 });
+  const [form, setForm] = useState({ name: "", phone: "", country: "", channel: 0 });
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState("idle"); // idle | sending | fail
   const openedFrom = useRef("");
   const dialogRef = useRef(null);
 
   const steps = useMemo(() => quizSteps(t, branch), [t, branch]);
+  // Якщо замість номера вписали @username у Telegram — код країни не потрібен.
+  const isUsername = form.phone.trim().startsWith("@");
 
+  const setCountry = useCallback((iso) => setForm((f) => ({ ...f, country: iso })), []);
 
   const reset = () => {
     setCur(0);
@@ -101,11 +105,15 @@ const PriceQuiz = ({ lang = "uk" }) => {
     e.preventDefault();
     const errs = {};
     if (!form.name.trim()) errs.name = t.contact.errName;
-    // Рішення власника 16.09.2026: обов'язкове лише ім'я, телефон без перевірок
-    // (у різних країнах формати різні). Контакт іде в заявку так, як його ввели.
-    const contact = form.phone.trim();
+    // Рішення власника 16.09.2026: обов'язкове лише ім'я, телефон без перевірок формату
+    // (у різних країнах формати різні). З 08.12.2026 просимо тільки код країни —
+    // без нього в заявку приходить номер, за яким незрозуміло, куди дзвонити.
+    if (needsCountry(form.country, form.phone)) errs.country = pt.need;
     setErrors(errs);
     if (Object.keys(errs).length) return;
+
+    // Номер відправляємо повністю: код країни + те, що ввела людина.
+    const contact = composePhone(byIso(form.country)?.dial, form.phone);
 
     setStatus("sending");
     // Заявка завжди українською, щоб спеціаліст читав однаково з будь-якої мовної версії
@@ -142,6 +150,19 @@ const PriceQuiz = ({ lang = "uk" }) => {
 
   if (!open) return null;
 
+  const phoneInput = (
+    <input
+      type="text"
+      name="phone"
+      inputMode={form.channel === TELEGRAM ? "text" : "tel"}
+      autoComplete="tel"
+      maxLength={40}
+      toolparamdescription="Phone number without the country code, for example 67 123 45 67 — the code comes from the country field next to it. A number entered in full with a leading + is kept as typed. A Telegram @username is also accepted if Telegram is the chosen contact channel. Optional."
+      value={form.phone}
+      onChange={(e) => setForm({ ...form, phone: e.target.value })}
+      aria-invalid={!!errors.country}
+    />
+  );
 
   return (
     <div className={styles.overlay} onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -197,24 +218,18 @@ const PriceQuiz = ({ lang = "uk" }) => {
               {errors.name && <span className={styles.error}>{errors.name}</span>}
             </label>
 
-            <label className={styles.field}>
+            <div className={styles.field}>
               <span className={styles.label}>{t.contact.phone}</span>
-              <input
-                type="text"
-                name="phone"
-                inputMode={form.channel === TELEGRAM ? "text" : "tel"}
-                autoComplete="tel"
-                maxLength={40}
-                toolparamdescription="Phone number with country code, for example +380 67 123 45 67, or a Telegram @username if Telegram is the chosen contact channel. Optional."
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                aria-invalid={!!errors.phone}
-              />
-              {errors.phone && (
-                <span className={styles.error}>{form.channel === TELEGRAM ? t.contact.errPhoneTg : t.contact.errPhone}</span>
+              {isUsername ? (
+                phoneInput
+              ) : (
+                <PhoneField lang={lang} iso={form.country} onIsoChange={setCountry} invalid={!!errors.country}>
+                  {phoneInput}
+                </PhoneField>
               )}
-              {!errors.phone && form.channel === TELEGRAM && <span className={styles.hint}>{t.contact.phoneTgHint}</span>}
-            </label>
+              {errors.country && <span className={styles.error}>{errors.country}</span>}
+              {!errors.country && form.channel === TELEGRAM && <span className={styles.hint}>{t.contact.phoneTgHint}</span>}
+            </div>
 
             <div className={styles.field}>
               <span className={styles.label}>{t.contact.channelTitle}</span>
@@ -224,7 +239,6 @@ const PriceQuiz = ({ lang = "uk" }) => {
                 ))}
               </div>
             </div>
-
 
             <button type="submit" className={styles.submit} disabled={status === "sending"}>
               {status === "sending" ? t.contact.sending : t.contact.button}
