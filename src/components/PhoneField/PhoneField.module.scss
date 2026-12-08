@@ -1,0 +1,59 @@
+@import "../../app/variables";
+
+// Код країни і номер в один рядок. Вибір країни вузький, номеру лишається більше місця.
+.row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.select {
+  flex: 0 0 auto;
+  width: 124px;
+  max-width: 40%;
+  height: 51px;
+  padding: 12px 8px 12px 12px;
+  border: 1px solid $disabledBgColor;
+  border-radius: 8px;
+  background-color: $cardBgColor;
+  color: $textDarkColor;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.7;
+  cursor: pointer;
+  outline: none;
+
+  // У закритому вигляді показуємо лише прапорець і код — назва країни видна у списку.
+  text-overflow: ellipsis;
+
+  &:focus {
+    border-color: $primary;
+  }
+
+  &[aria-invalid="true"] {
+    border-color: $alert-error;
+  }
+
+  @media screen and (min-width: $tablet) {
+    width: 138px;
+    height: 55px;
+    font-size: 18px;
+  }
+
+  @media screen and (min-width: $laptop) {
+    width: 150px;
+    height: 58px;
+    font-size: 20px;
+  }
+}
+
+.number {
+  flex: 1 1 auto;
+  min-width: 0;
+
+  & input {
+    width: 100%;
+  }
+}
