@@ -73,18 +73,64 @@ export const countryName = (c, lang) => (c ? c[lang] || c.en : "");
 // Країна за ISO-кодом (UA, PL…).
 export const byIso = (iso) => COUNTRIES.find((c) => c.iso === String(iso || "").toUpperCase());
 
-// Країна, з якої, найімовірніше, пише людина.
-// Українська і російська версії — це Україна (мова браузера тут не показник:
-// у багатьох українців Chrome стоїть англійською, і тоді підставлявся б +1).
-// На англійській версії беремо регіон з мови браузера (en-GB → GB); не вгадали — хай обере сам.
+// Часовий пояс пристрою → країна. Це надійніша підказка, ніж мова браузера:
+// у половини світу Chrome стоїть як en-US, а годинник телефона показує, де людина насправді.
+// VPN на часовий пояс не впливає.
+const TZ = {
+  UA: ["Europe/Kyiv", "Europe/Kiev", "Europe/Uzhgorod", "Europe/Zaporozhye"],
+  PL: ["Europe/Warsaw"], DE: ["Europe/Berlin", "Europe/Busingen"], CZ: ["Europe/Prague"],
+  SK: ["Europe/Bratislava"], HU: ["Europe/Budapest"], RO: ["Europe/Bucharest"], MD: ["Europe/Chisinau"],
+  BG: ["Europe/Sofia"], GB: ["Europe/London"], IE: ["Europe/Dublin"],
+  US: [
+    "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Phoenix",
+    "America/Anchorage", "America/Detroit", "America/Boise", "Pacific/Honolulu",
+    "America/Toronto", "America/Vancouver", "America/Edmonton", "America/Winnipeg", "America/Halifax",
+    "America/Montreal", "America/Regina", "America/St_Johns",
+  ],
+  IT: ["Europe/Rome"], ES: ["Europe/Madrid", "Atlantic/Canary", "Africa/Ceuta"],
+  PT: ["Europe/Lisbon", "Atlantic/Madeira", "Atlantic/Azores"], FR: ["Europe/Paris"],
+  NL: ["Europe/Amsterdam"], BE: ["Europe/Brussels"], LU: ["Europe/Luxembourg"], AT: ["Europe/Vienna"],
+  CH: ["Europe/Zurich"], LT: ["Europe/Vilnius"], LV: ["Europe/Riga"], EE: ["Europe/Tallinn"],
+  FI: ["Europe/Helsinki"], SE: ["Europe/Stockholm"], NO: ["Europe/Oslo"], DK: ["Europe/Copenhagen"],
+  IS: ["Atlantic/Reykjavik"], GR: ["Europe/Athens"], CY: ["Asia/Nicosia", "Europe/Nicosia"],
+  MT: ["Europe/Malta"], SI: ["Europe/Ljubljana"], HR: ["Europe/Zagreb"], RS: ["Europe/Belgrade"],
+  BA: ["Europe/Sarajevo"], ME: ["Europe/Podgorica"], MK: ["Europe/Skopje"], AL: ["Europe/Tirane"],
+  TR: ["Europe/Istanbul", "Asia/Istanbul"], GE: ["Asia/Tbilisi"], AM: ["Asia/Yerevan"], AZ: ["Asia/Baku"],
+  KZ: ["Asia/Almaty", "Asia/Qyzylorda", "Asia/Aqtobe", "Asia/Aqtau", "Asia/Atyrau", "Asia/Oral", "Asia/Qostanay"],
+  IL: ["Asia/Jerusalem", "Asia/Tel_Aviv"], AE: ["Asia/Dubai"], SA: ["Asia/Riyadh"], QA: ["Asia/Qatar"],
+  EG: ["Africa/Cairo"], IN: ["Asia/Kolkata", "Asia/Calcutta"], CN: ["Asia/Shanghai"], JP: ["Asia/Tokyo"],
+  KR: ["Asia/Seoul"],
+  AU: ["Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Perth", "Australia/Adelaide", "Australia/Hobart", "Australia/Darwin"],
+  NZ: ["Pacific/Auckland"], ZA: ["Africa/Johannesburg"], BR: ["America/Sao_Paulo"],
+  AR: ["America/Argentina/Buenos_Aires", "America/Buenos_Aires"], MX: ["America/Mexico_City"], TH: ["Asia/Bangkok"],
+};
+
+const isoByTimeZone = (tz) => {
+  if (!tz) return "";
+  for (const iso of Object.keys(TZ)) if (TZ[iso].includes(tz)) return iso;
+  return "";
+};
+
+// Країна, з якої, найімовірніше, пише людина. Порядок підказок:
+// 1) часовий пояс пристрою; 2) регіон з мови браузера, крім «US» (en-US — типова мова Chrome
+// у всьому світі, їй вірити не можна); 3) для української і російської версій — Україна;
+// на англійській, якщо нічого не вгадали, поле лишається порожнім і людина обирає сама.
 export const guessIso = (lang = "uk") => {
-  if (lang !== "en") return "UA";
-  const fallback = "";
+  const fallback = lang === "en" ? "" : "UA";
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const byTz = isoByTimeZone(tz);
+    if (byTz) return byTz;
+    // Пояс відомий, але країни немає в нашому списку — мові браузера тут не віримо.
+    if (tz) return fallback;
+  } catch {
+    // старий браузер без Intl — ідемо далі
+  }
   if (typeof navigator === "undefined") return fallback;
   const tags = [navigator.language, ...(navigator.languages || [])].filter(Boolean);
   for (const tag of tags) {
     const region = String(tag).split("-")[1];
-    if (region && byIso(region)) return region.toUpperCase();
+    if (region && region.toUpperCase() !== "US" && byIso(region)) return region.toUpperCase();
   }
   return fallback;
 };

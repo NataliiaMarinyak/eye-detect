@@ -1,11 +1,11 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { COUNTRIES, countryName, byIso, guessIso } from "@/data/countryCodes";
 import styles from "./PhoneField.module.scss";
 
 // Поле телефону з кодом країни.
 // Ліворуч — вибір країни (прапорець і код), праворуч — сам номер.
-// Країну підставляємо з мови браузера; людина може змінити.
+// Країну підставляємо за часовим поясом пристрою; людина може змінити.
 // Номер, введений повністю з «+», лишається як є — код країни з нього і беремо.
 //
 // Компонент не збирає номер сам: і OrderForm, і квіз складають його перед відправкою
@@ -36,20 +36,26 @@ const PhoneField = ({
   children,
 }) => {
   const t = phoneTexts(lang);
+  // Людина сама прибрала країну — більше не підставляємо, хай обере.
+  const [cleared, setCleared] = useState(false);
 
-  // Перший вибір країни робимо вже у браузері, щоб серверний і клієнтський HTML збігались.
+  // Країну підставляємо вже у браузері, щоб серверний і клієнтський HTML збігались.
+  // Після відправки форма очищується — тоді підставляємо знову.
   useEffect(() => {
-    if (!autoDetect || iso) return;
+    if (!autoDetect || iso || cleared) return;
     const guess = guessIso(lang);
     if (guess) onIsoChange(guess);
-  }, [autoDetect, iso, lang, onIsoChange]);
+  }, [autoDetect, iso, cleared, lang, onIsoChange]);
 
   return (
     <div className={styles.row}>
       <select
         className={`${styles.select} ${selectClassName}`}
         value={iso || ""}
-        onChange={(e) => onIsoChange(e.target.value)}
+        onChange={(e) => {
+          setCleared(e.target.value === "");
+          onIsoChange(e.target.value);
+        }}
         aria-label={t.country}
         aria-invalid={invalid || undefined}
         toolparamdescription="Country of the phone number, as an ISO code such as UA, PL or US. Its dialling code is added to the number automatically."
