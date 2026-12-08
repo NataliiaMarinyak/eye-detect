@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { countryOfPhone } from "@/data/countryCodes";
 
 // Приймає заявку з форми і надсилає її в Telegram із сервера.
 // Токен бота і chat_id живуть лише тут, у змінних середовища, і не потрапляють у браузер.
@@ -15,6 +16,17 @@ const cleanMultiline = (v, max) =>
     .join("\n")
     .slice(0, max);
 
+// Рядок з телефоном для заявки: показуємо країну, щоб одразу було видно, куди дзвонити
+// чи писати. Якщо коду країни немає — прямо про це пишемо, а не мовчимо.
+const telLine = (tel) => {
+  if (tel.startsWith("@")) return `Telegram: ${tel}`;
+  if (!/\d/.test(tel)) return `Телефон: ${tel}`;
+  const country = countryOfPhone(tel);
+  if (country) return `Телефон: ${tel} (${country.flag} ${country.uk})`;
+  if (tel.startsWith("+")) return `Телефон: ${tel}`;
+  return `Телефон: ${tel} ⚠️ без коду країни`;
+};
+
 // Копія заявки в таблицю власника «Поліграф — заявки і оплати з сайтів» (вкладка «Айдетект», 01.11.2026).
 // Адреса й ключ — лише у змінних середовища Vercel (SHEET_WEBHOOK, SHEET_KEY); без них або при збої заявка все одно йде в Telegram.
 const lineOf = (text, label) => {
@@ -30,14 +42,14 @@ async function copyToSheet({ name, tel, email, comment, page, attribution, servi
   const source = /^Google Ads/.test(src)
     ? "Google Ads"
     : /chatgpt|openai|perplexity|gemini|copilot|claude|deepseek/i.test(src)
-      ? "ChatGPT / ШІ"
-      : /maps/i.test(src)
-        ? "Google Карти"
-        : /органіка|^Пошук/.test(src)
-          ? "Google пошук"
-          : /Прямий/.test(src)
-            ? "Пряме / закладки"
-            : "Інше";
+    ? "ChatGPT / ШІ"
+    : /maps/i.test(src)
+    ? "Google Карти"
+    : /органіка|^Пошук/.test(src)
+    ? "Google пошук"
+    : /Прямий/.test(src)
+    ? "Пряме / закладки"
+    : "Інше";
   const campaign = [src.replace(/^Google Ads(?: \/ )?/, ""), lineOf(attribution, "Ключове слово")]
     .filter((s) => s && s !== src)
     .join(" · ");
@@ -113,7 +125,7 @@ export async function POST(request) {
     `Нова заявка з сайту${page ? ` (${page})` : ""}`,
     service ? `Послуга: ${service}` : null,
     `Ім'я: ${name}`,
-    tel.startsWith("@") ? `Telegram: ${tel}` : `Телефон: ${tel}`,
+    telLine(tel),
     email ? `Email: ${email}` : null,
     comment ? (comment.includes("\n") ? `\n${comment}` : `Повідомлення: ${comment}`) : null,
     attribution ? `\n${attribution}` : null,

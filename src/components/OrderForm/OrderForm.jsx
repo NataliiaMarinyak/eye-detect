@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { usePathname } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
@@ -8,12 +8,14 @@ import { useModalActions } from "@/hooks/modalActions";
 import { orderFormSchema } from "@/yupSchemas/orderFormSchema";
 import { sendToTelegram } from "@/helpers/sendToTelegram";
 import { track, attributionForLead } from "@/helpers/analytics";
+import { byIso, composePhone } from "@/data/countryCodes";
+import PhoneField, { phoneTexts } from "@/components/PhoneField/PhoneField";
 import { getFormTexts, langFromPath, privacyHref } from "./formTexts";
 import styles from "./OrderForm.module.scss";
 
 // compact — лише ім'я і телефон (для спливаючого вікна, щоб кнопка була видна без прокрутки).
 // choice — обов'язковий вибір з кількох варіантів (наприклад, формат безкоштовного тесту):
-//   { title, options: [підписи мовою сторінки], error, leadKey, leadOptions: [підписи українською для заявки] }.
+// { title, options: [підписи мовою сторінки], error, leadKey, leadOptions: [підписи українською для заявки] }.
 // showPrivacy — рядок про Політику конфіденційності під кнопкою (у вікні заявки його показує саме вікно).
 //
 // Підписи для ШІ-агентів (декларативний WebMCP): toolname і tooldescription на <form>, toolparamdescription
@@ -26,17 +28,19 @@ const OrderForm = ({ dictionary, service = "", compact = true, choice = null, sh
   const pathname = usePathname();
   const lang = langProp || langFromPath(pathname);
   const ft = getFormTexts(lang);
+  const pt = phoneTexts(lang);
 
   const { closeModal } = useModalActions();
 
   const schema = useMemo(
-    () => orderFormSchema(dictionary, { phone: ft.phoneError, choice: choice?.error }),
-    [dictionary, ft.phoneError, choice?.error]
+    () => orderFormSchema(dictionary, { phone: ft.phoneError, needCountry: pt.need, choice: choice?.error }),
+    [dictionary, ft.phoneError, pt.need, choice?.error]
   );
 
   const form = useForm({
     defaultValues: {
       name: "",
+      country: "",
       tel: "",
       email: "",
       comment: "",
@@ -45,9 +49,16 @@ const OrderForm = ({ dictionary, service = "", compact = true, choice = null, sh
     resolver: yupResolver(schema),
     mode: "onChange",
   });
-  const { register, handleSubmit, formState, reset, watch } = form;
+  const { register, handleSubmit, formState, reset, watch, setValue } = form;
   const { errors, isSubmitSuccessful, isValid, isSubmitting, isSubmitted, dirtyFields } = formState;
   const format = watch("format");
+  const country = watch("country");
+
+  // Країну поле підставляє саме (з мови браузера); тут лише кладемо її у форму.
+  const setCountry = useCallback(
+    (iso) => setValue("country", iso, { shouldValidate: true }),
+    [setValue]
+  );
 
   useEffect(() => {
     if (isSubmitSuccessful) {
@@ -55,10 +66,12 @@ const OrderForm = ({ dictionary, service = "", compact = true, choice = null, sh
     }
   }, [isSubmitSuccessful, reset]);
 
-  const onSubmit = async ({ format: formatIdx, ...data }) => {
+  const onSubmit = async ({ format: formatIdx, country: iso, tel, ...data }) => {
     const picked = choice ? (choice.leadOptions || choice.options)[Number(formatIdx)] : "";
     const comment = [data.comment, picked ? `${choice.leadKey || choice.title}: ${picked}` : ""].filter(Boolean).join("\n");
-    const ok = await sendToTelegram({ ...data, comment, service });
+    // Номер відправляємо повністю: код країни + те, що ввела людина.
+    const fullTel = composePhone(byIso(iso)?.dial, tel);
+    const ok = await sendToTelegram({ ...data, tel: fullTel, comment, service });
     if (ok) {
       track("lead_form", { lead_service: service || "консультація", lead_source: attributionForLead().source });
       toast.success(dictionary.notifications.success);
@@ -138,56 +151,58 @@ const OrderForm = ({ dictionary, service = "", compact = true, choice = null, sh
 
         <p className={styles.error}>{errors.tel?.message}</p>
 
-        <input
-          type="tel"
-          inputMode="tel"
-          {...register("tel")}
-          placeholder={dictionary.form.tel}
-          aria-label={dictionary.form.tel}
-          aria-invalid={!!errors.tel}
-          maxLength="20"
-          autoComplete="tel"
-          toolparamdescription="Phone number with country code for a call back or a reply in a messenger, for example +380 67 123 45 67. Optional."
-          className={
-            dirtyFields.tel && !errors.tel
-              ? `${styles.input} ${styles.successInput}`
-              : styles.input
-          }
-        />
+        <PhoneField lang={lang} iso={country} onIsoChange={setCountry} invalid={!!errors.tel}>
+          <input
+            type="tel"
+            inputMode="tel"
+            {...register("tel")}
+            placeholder={dictionary.form.tel}
+            aria-label={dictionary.form.tel}
+            aria-invalid={!!errors.tel}
+            maxLength="20"
+            autoComplete="tel"
+            toolparamdescription="Phone number without the country code, for example 67 123 45 67 — the code comes from the country field next to it. A number entered in full with a leading + is kept as typed. Optional."
+            className={
+              dirtyFields.tel && !errors.tel
+                ? `${styles.input} ${styles.successInput}`
+                : styles.input
+            }
+          />
+        </PhoneField>
       </div>
 
       {!compact && (
-      <>
-      <div className={styles.inputWrap}>
-        <p className={styles.error}>{errors.email?.message}</p>
+        <>
+          <div className={styles.inputWrap}>
+            <p className={styles.error}>{errors.email?.message}</p>
 
-        <input
-          type="email"
-          inputMode="email"
-          {...register("email")}
-          placeholder={dictionary.form.email}
-          aria-label={dictionary.form.email}
-          maxLength="254"
-          autoComplete="email"
-          toolparamdescription="Email address for the reply. Optional."
-          className={
-            errors.email ? `${styles.input} ${styles.errorInput}` : styles.input
-          }
-        />
-      </div>
+            <input
+              type="email"
+              inputMode="email"
+              {...register("email")}
+              placeholder={dictionary.form.email}
+              aria-label={dictionary.form.email}
+              maxLength="254"
+              autoComplete="email"
+              toolparamdescription="Email address for the reply. Optional."
+              className={
+                errors.email ? `${styles.input} ${styles.errorInput}` : styles.input
+              }
+            />
+          </div>
 
-      <div className={`${styles.inputWrap} ${styles.textareaWrap}`}>
-        <p className={styles.error}>{errors.comment?.message}</p>
-        <textarea
-          className={`${styles.input} ${styles.textarea}`}
-          cols="30"
-          rows="2"
-          placeholder={dictionary.form.textArea}
-          toolparamdescription="Short description of the situation: what needs to be checked, the preferred format (office in Lviv, on-site visit, or online VerifEye test) and the city. Optional."
-          {...register("comment")}
-        />
-      </div>
-      </>
+          <div className={`${styles.inputWrap} ${styles.textareaWrap}`}>
+            <p className={styles.error}>{errors.comment?.message}</p>
+            <textarea
+              className={`${styles.input} ${styles.textarea}`}
+              cols="30"
+              rows="2"
+              placeholder={dictionary.form.textArea}
+              toolparamdescription="Short description of the situation: what needs to be checked, the preferred format (office in Lviv, on-site visit, or online VerifEye test) and the city. Optional."
+              {...register("comment")}
+            />
+          </div>
+        </>
       )}
 
       {choice && (
