@@ -73,10 +73,13 @@ export const countryName = (c, lang) => (c ? c[lang] || c.en : "");
 // Країна за ISO-кодом (UA, PL…).
 export const byIso = (iso) => COUNTRIES.find((c) => c.iso === String(iso || "").toUpperCase());
 
-// Країна, з якої, найімовірніше, пише людина: беремо регіон з мови браузера (en-GB → GB).
-// Якщо не вгадали — для українських і російських сторінок лишається Україна.
+// Країна, з якої, найімовірніше, пише людина.
+// Українська і російська версії — це Україна (мова браузера тут не показник:
+// у багатьох українців Chrome стоїть англійською, і тоді підставлявся б +1).
+// На англійській версії беремо регіон з мови браузера (en-GB → GB); не вгадали — хай обере сам.
 export const guessIso = (lang = "uk") => {
-  const fallback = lang === "en" ? "" : "UA";
+  if (lang !== "en") return "UA";
+  const fallback = "";
   if (typeof navigator === "undefined") return fallback;
   const tags = [navigator.language, ...(navigator.languages || [])].filter(Boolean);
   for (const tag of tags) {
